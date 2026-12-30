@@ -41,3 +41,4 @@ Labelled series get one shared legend at the bottom.
 - Facets: use `plt.subplots(2, 3, sharex=True, sharey=True)` and `ax.set_title()`.
 - `imshow` and `twinx`: call `ax.grid(False)` on the image or the second axis, or its grid is drawn on top.
 - pandas: pass `legend=False` to `df.plot()`, or its own legend is kept.
+- Dollar signs: write `r"US\$5 vs US\$10"`, because matplotlib reads the text between two `$` signs as a formula.
