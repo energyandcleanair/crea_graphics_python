@@ -1,0 +1,250 @@
+"""CREA's R chart style (rcrea's theme_crea_new and quicksave) for matplotlib.
+
+Sizes follow R/crea_theme_new.R and R/quicksave.R in energyandcleanair/rcrea at 76e800c.
+Started from Panda's matplotlib port of the same theme.
+"""
+
+from pathlib import Path
+
+import matplotlib as mpl
+from cycler import cycler
+from matplotlib import font_manager
+from PIL import Image
+
+HERE = Path(__file__).parent
+
+# pal_crea in rcrea, in the same order: it is also the default order for series.
+CREA_COLORS = {
+    "Dark blue": "#35416C",
+    "Blue": "#8cc9D0",
+    "Light blue": "#cce7eb",
+    "Turquoise": "#27a59c",
+    "Green": "#75b44c",
+    "Dark gray": "#333333",
+    "Light gray": "#cacaca",
+    "Yellow": "#fff2cc",
+    "Orange": "#f6b26b",
+    "Red": "#cc0000",
+    "Dark red": "#990000",
+    "Black": "#000000",
+    "Dark violet": "#351c75",
+    "Dark purple": "#741b47",
+}
+
+FONT = "Source Sans 3"
+TITLE_SIZE, TEXT_SIZE, AXIS_SIZE = 16, 12, 10
+TEXT_COLOR = "#333333"  # grey20
+GRID_COLOR = "#f2f2f2"  # grey95
+LINEWIDTH = 72.27 / 25.4 * 72 / 96  # points in a ggplot2 linewidth of 1
+BORDER = 0.5 * LINEWIDTH  # R draws 1, but clips the outer half
+
+# Layout, in points
+MARGIN = 10
+PANEL_GAP = 0.5 / 2.54 * 72
+CAP_HEIGHT, DESCENT = 0.66, 0.205  # of Source Sans 3, as a share of the font size
+LINE_SPACING = 1.08
+STRIP_MARGIN = 4  # above and below facet titles
+KEY_SIZE, KEY_INSET = 15.6, 0.84  # legend keys, and the space around them
+KEY_GAP = 6
+
+DPI = 300
+LOGO_HEIGHT = 0.035  # share of the figure height
+LOGO_MARGIN = 0.01  # share of the figure width
+GID = "crea-quicksave"  # marks what quicksave adds, so that saving again replaces it
+
+
+def apply_theme():
+    """Make CREA's chart style the matplotlib default for this session."""
+    for name in ("SourceSans3-Regular.otf", "SourceSans3-Bold.otf"):
+        font_manager.fontManager.addfont(HERE / "fonts" / name)
+    mpl.rcParams.update({
+        "font.family": FONT,
+        "font.size": TEXT_SIZE,
+        "text.color": TEXT_COLOR,
+        "figure.facecolor": "white",
+        "savefig.facecolor": "white",
+        "axes.facecolor": "white",
+        "axes.prop_cycle": cycler(color=list(CREA_COLORS.values())),
+        # Panel border and grid
+        "axes.edgecolor": GRID_COLOR,
+        "axes.linewidth": BORDER,
+        "axes.axisbelow": True,
+        "axes.grid": True,
+        "grid.color": GRID_COLOR,
+        "grid.linewidth": 0.4 * LINEWIDTH,
+        "grid.linestyle": "-",
+        "lines.linewidth": 0.5 * LINEWIDTH,
+        "lines.solid_capstyle": "butt",
+        # Axes titles are for facets (strip.text in R); quicksave draws the chart title
+        "axes.titlesize": TEXT_SIZE,
+        "axes.titleweight": "bold",
+        "axes.titlecolor": CREA_COLORS["Dark blue"],
+        "axes.titlelocation": "left",
+        "axes.titlepad": STRIP_MARGIN + 1.9,
+        # Axis titles and labels, without tick marks
+        "axes.labelsize": AXIS_SIZE,
+        "axes.labelcolor": TEXT_COLOR,
+        "axes.labelpad": 10,
+        "xtick.labelsize": AXIS_SIZE,
+        "ytick.labelsize": AXIS_SIZE,
+        "xtick.color": TEXT_COLOR,
+        "ytick.color": TEXT_COLOR,
+        "xtick.major.size": 0,
+        "ytick.major.size": 0,
+        "xtick.major.pad": 4.6,
+        "ytick.major.pad": 5.4,
+        # Legend
+        "legend.frameon": False,
+        "legend.fontsize": TEXT_SIZE,
+    })
+
+
+def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, height=7):
+    """Lay the figure out like rcrea's quicksave, add the CREA logo and save it at 300 dpi.
+
+    Labelled series get one legend at the bottom, unless the figure already has a legend.
+    Line breaks in the texts are kept; long lines are not wrapped.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        The figure to save. Call apply_theme() before creating it.
+
+    file : str or pathlib.Path
+        Where to save the figure. The extension sets the format.
+
+    title, subtitle, caption : str, optional
+        Texts for the whole figure. For facet titles, use ax.set_title().
+
+    width, height : float, optional
+        Size in inches. Default is 10 x 7.
+    """
+    engine = fig.get_layout_engine()
+    if engine and not engine.adjust_compatible:
+        raise ValueError("quicksave arranges the figure itself: create it without layout='constrained'")
+    for artist in fig.findobj(lambda a: a.get_gid() == GID):
+        artist.remove()
+    fig.set_layout_engine("none")
+    fig.set_size_inches(width, height)
+    screen_dpi = fig.dpi
+    fig.set_dpi(DPI)  # text sizes are rounded to pixels, so measure at the final resolution
+
+    top = height * 72 - MARGIN
+    if title:
+        top = _add_text(fig, title, top, TITLE_SIZE, color=CREA_COLORS["Dark blue"], weight="bold") - 6
+    if subtitle:
+        top = _add_text(fig, subtitle, top, TEXT_SIZE) - 15
+    bottom = MARGIN
+    if caption:
+        bottom += _text_height(caption, TEXT_SIZE)
+        _add_text(fig, caption, bottom, TEXT_SIZE)
+        bottom += 20
+    legend = _add_legend(fig)
+    if legend:
+        legend_bottom = bottom
+        bottom += legend.get_window_extent().height * 72 / DPI + 12
+
+    _fit_axes(fig, bottom, top)
+    if legend:
+        panels = [ax.get_position() for ax in fig.axes]
+        center = (min(p.x0 for p in panels) + max(p.x1 for p in panels)) / 2
+        legend.set_bbox_to_anchor((center, legend_bottom / (height * 72)), fig.transFigure)
+    _add_logo(fig)
+    fig.savefig(file, dpi=DPI)
+    fig.set_dpi(screen_dpi)
+
+
+def _text_height(text, size):
+    return (text.count("\n") * LINE_SPACING + CAP_HEIGHT + DESCENT) * size
+
+
+def _add_text(fig, text, top, size, **style):
+    """Draw left-aligned text below `top` and return where it ends."""
+    height = fig.get_figheight() * 72
+    for i, line in enumerate(text.split("\n")):
+        baseline = top - (i * LINE_SPACING + CAP_HEIGHT) * size
+        fig.text(MARGIN / (fig.get_figwidth() * 72), baseline / height, line, size=size, va="baseline", gid=GID, **style)
+    return top - _text_height(text, size)
+
+
+def _add_legend(fig):
+    if fig.legends or any(ax.get_legend() for ax in fig.axes):
+        return None
+    entries = {}
+    for ax in fig.axes:
+        for handle, label in zip(*ax.get_legend_handles_labels()):
+            entries.setdefault(label, handle)
+    if not entries:
+        return None
+    rows = -(-len(entries) // 5)  # ggplot2 puts at most five entries in a row
+    legend = fig.legend(
+        entries.values(), entries.keys(), loc="lower center", ncols=-(-len(entries) // rows),
+        borderpad=KEY_INSET / TEXT_SIZE, borderaxespad=0,
+        handlelength=KEY_SIZE / TEXT_SIZE, handleheight=1.623,  # matplotlib's units: gives KEY_SIZE
+        handletextpad=(KEY_GAP + KEY_INSET) / TEXT_SIZE, columnspacing=(KEY_GAP + KEY_INSET) / TEXT_SIZE,
+        labelspacing=(KEY_GAP + 2 * KEY_INSET) / TEXT_SIZE,
+    )
+    for line in legend.get_lines():  # like R: 80% of the key wide and level with the middle of the text
+        full = KEY_SIZE + 2 * KEY_INSET
+        x = line.get_xdata()
+        line.set_xdata(0.1 * full - KEY_INSET + x / max(x) * 0.8 * full)
+        line.set_ydata([CAP_HEIGHT / 2 * TEXT_SIZE] * len(x))
+    legend.set_gid(GID)
+    return legend
+
+
+def _fit_axes(fig, bottom, top):
+    """Fit the subplots with their labels between `bottom` and `top` (in points), spaced like R's facets."""
+    width, height = fig.get_size_inches() * 72
+    to_points = 72 / DPI
+    renderer = fig.canvas.get_renderer()
+    axes = [ax for ax in fig.axes if ax.get_subplotspec()]
+    if not axes:
+        return
+    for _ in range(2):  # the labels can change once the axes have their new size
+        # How far labels stick out of their subplot, at the edges of the figure and between subplots
+        out = dict.fromkeys(("left", "right", "bottom", "top"), 0)
+        between = dict(out)
+        for ax in axes:
+            spec = ax.get_subplotspec().get_topmost_subplotspec()
+            cell = spec.get_position(fig).transformed(fig.transFigure)
+            x_labels = ax.xaxis.get_tightbbox(renderer) or cell
+            y_labels = ax.yaxis.get_tightbbox(renderer) or cell
+            titles = [t for t in map(ax.get_title, ("left", "center", "right")) if t]
+            strip = max((_text_height(t, TEXT_SIZE) + 2 * STRIP_MARGIN for t in titles), default=0)
+            # x labels may stick out into the margin, as in R, but not beyond it
+            sizes = {
+                "left": max(cell.x0 - y_labels.x0, cell.x0 - x_labels.x0 - MARGIN / to_points) * to_points,
+                "right": max(y_labels.x1 - cell.x1, x_labels.x1 - cell.x1 - MARGIN / to_points) * to_points,
+                "bottom": (cell.y0 - x_labels.y0) * to_points,
+                "top": max((x_labels.y1 - cell.y1) * to_points, strip),
+            }
+            at_edge = {
+                "left": spec.is_first_col(), "right": spec.is_last_col(),
+                "bottom": spec.is_last_row(), "top": spec.is_first_row(),
+            }
+            for side, size in sizes.items():
+                sides = out if at_edge[side] else between
+                sides[side] = max(sides[side], size)
+        rows, columns = axes[0].get_subplotspec().get_topmost_subplotspec().get_gridspec().get_geometry()
+        left, right = MARGIN + BORDER / 2 + out["left"], width - MARGIN - BORDER / 2 - out["right"]
+        low, high = bottom + BORDER / 2 + out["bottom"], top - BORDER / 2 - out["top"]
+        gap_x = PANEL_GAP + BORDER + between["left"] + between["right"]
+        gap_y = PANEL_GAP + BORDER + between["bottom"] + between["top"]
+        fig.subplots_adjust(
+            left=left / width, right=right / width, bottom=low / height, top=high / height,
+            # matplotlib wants the gaps as a share of the size of one subplot
+            wspace=gap_x * columns / (right - left - gap_x * (columns - 1)),
+            hspace=gap_y * rows / (high - low - gap_y * (rows - 1)),
+        )
+
+
+def _add_logo(fig):
+    width, height = fig.get_size_inches()
+    with Image.open(HERE / "crea-logo-simple.png") as logo:
+        logo_width = LOGO_HEIGHT * height * logo.width / logo.height / width
+        ax = fig.add_axes(
+            [1 - LOGO_MARGIN - logo_width, LOGO_MARGIN * width / height, logo_width, LOGO_HEIGHT], gid=GID
+        )
+        ax.imshow(logo, aspect="auto")
+    ax.axis("off")
