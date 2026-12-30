@@ -9,6 +9,7 @@ from pathlib import Path
 import matplotlib as mpl
 from cycler import cycler
 from matplotlib import font_manager
+from matplotlib.figure import Figure
 from PIL import Image
 
 HERE = Path(__file__).parent
@@ -57,6 +58,7 @@ def apply_theme():
     """Make CREA's chart style the matplotlib default for this session."""
     for name in ("SourceSans3-Regular.otf", "SourceSans3-Bold.otf"):
         font_manager.fontManager.addfont(HERE / "fonts" / name)
+    above, below = _text_box()
     mpl.rcParams.update({
         "font.family": FONT,
         "font.size": TEXT_SIZE,
@@ -84,15 +86,17 @@ def apply_theme():
         # Axis titles and labels, without tick marks
         "axes.labelsize": AXIS_SIZE,
         "axes.labelcolor": TEXT_COLOR,
-        "axes.labelpad": 10,
+        "axes.labelpad": 10 + (DESCENT - below) * AXIS_SIZE,
         "xtick.labelsize": AXIS_SIZE,
         "ytick.labelsize": AXIS_SIZE,
         "xtick.color": TEXT_COLOR,
         "ytick.color": TEXT_COLOR,
         "xtick.major.size": 0,
         "ytick.major.size": 0,
-        "xtick.major.pad": 4.6,
+        "xtick.major.pad": 5.4 + BORDER / 2 + (CAP_HEIGHT - above) * AXIS_SIZE,
         "ytick.major.pad": 5.4,
+        # Whichever is closest to the middle of the digits
+        "ytick.alignment": "center" if abs(above - below - CAP_HEIGHT) < abs(above - CAP_HEIGHT) else "center_baseline",
         # Legend
         "legend.frameon": False,
         "legend.fontsize": TEXT_SIZE,
@@ -154,6 +158,15 @@ def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, heig
     fig.set_dpi(screen_dpi)
 
 
+def _text_box():
+    """How far matplotlib's text boxes reach above and below the baseline, as a share of the font size.
+
+    R goes by the height of the capitals. matplotlib's boxes are taller, and by how much depends on its version.
+    """
+    box = Figure(dpi=72).text(0, 0, "lp", size=100, family=FONT).get_window_extent()
+    return box.y1 / 100, -box.y0 / 100
+
+
 def _text_height(text, size):
     return (text.count("\n") * LINE_SPACING + CAP_HEIGHT + DESCENT) * size
 
@@ -201,6 +214,11 @@ def _fit_axes(fig, bottom, top):
     axes = [ax for ax in fig.axes if ax.get_subplotspec()]
     if not axes:
         return
+    above, below = _text_box()
+    extra_above, extra_below = (above - CAP_HEIGHT) * AXIS_SIZE, (below - DESCENT) * AXIS_SIZE
+    for ax in axes:
+        if ax.xaxis.labelpad == mpl.rcParams["axes.labelpad"]:
+            ax.xaxis.labelpad -= extra_above
     for _ in range(2):  # the labels can change once the axes have their new size
         # How far labels stick out of their subplot, at the edges of the figure and between subplots
         out = dict.fromkeys(("left", "right", "bottom", "top"), 0)
@@ -212,11 +230,12 @@ def _fit_axes(fig, bottom, top):
             y_labels = ax.yaxis.get_tightbbox(renderer) or cell
             titles = [t for t in map(ax.get_title, ("left", "center", "right")) if t]
             strip = max((_text_height(t, TEXT_SIZE) + 2 * STRIP_MARGIN for t in titles), default=0)
+            y_title = extra_above / to_points if ax.get_ylabel() else 0
             # x labels may stick out into the margin, as in R, but not beyond it
             sizes = {
-                "left": max(cell.x0 - y_labels.x0, cell.x0 - x_labels.x0 - MARGIN / to_points) * to_points,
+                "left": max(cell.x0 - y_labels.x0 - y_title, cell.x0 - x_labels.x0 - MARGIN / to_points) * to_points,
                 "right": max(y_labels.x1 - cell.x1, x_labels.x1 - cell.x1 - MARGIN / to_points) * to_points,
-                "bottom": (cell.y0 - x_labels.y0) * to_points,
+                "bottom": (cell.y0 - x_labels.y0) * to_points - extra_below,
                 "top": max((x_labels.y1 - cell.y1) * to_points, strip),
             }
             at_edge = {

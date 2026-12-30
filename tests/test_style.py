@@ -86,19 +86,24 @@ def test_logo_is_bottom_right_at_3_5_percent_of_the_height(tmp_path):
 
 
 @pytest.mark.parametrize("ncols", [1, 3])
-def test_nothing_overlaps_and_the_margins_are_10_points(tmp_path, ncols):
+def test_margins_are_10_points(tmp_path, ncols):
     fig = line_chart(ncols)
     quicksave(fig, tmp_path / "chart.png", **TEXTS)
-    renderer = fig.canvas.get_renderer()
-    points = 72 / fig.dpi
-    title, subtitle, *caption = [text.get_window_extent(renderer) for text in fig.texts]
-    legend = fig.legends[0].get_window_extent(renderer)
-    axes = [ax.get_tightbbox(renderer) for ax in fig.axes if ax.get_xlabel()]
-    assert title.x0 * points == pytest.approx(10, abs=1)
-    assert min(box.x0 for box in axes) * points == pytest.approx(10, abs=1)
-    assert max(ax.get_window_extent().x1 for ax in fig.axes if ax.get_xlabel()) * points == pytest.approx(710, abs=1)
-    assert title.y0 > subtitle.y1 - 5 and subtitle.y0 > max(box.y1 for box in axes)
-    assert min(box.y0 for box in axes) > legend.y1 and legend.y0 > max(box.y1 for box in caption)
+    image = pixels(tmp_path / "chart.png")
+    margin = 10 / 72 * 300
+    panels = [ax.get_position() for ax in fig.axes if ax.get_xlabel()]
+    top = round(2100 * (1 - panels[0].y1))
+    assert ink(image[:top])[0] == pytest.approx(margin, abs=5)  # title and subtitle
+    assert ink(image[top:1800])[0] == pytest.approx(margin, abs=5)  # y-axis title
+    assert ink(image[1900:, :2000])[0] == pytest.approx(margin, abs=5)  # caption
+    assert max(p.x1 for p in panels) * 3000 == pytest.approx(3000 - margin, abs=5)
+
+
+def test_nothing_overlaps(tmp_path):
+    quicksave(line_chart(), tmp_path / "chart.png", **TEXTS)
+    # Left of the logo, white rows separate: title, subtitle, panel, tick labels, axis title, legend, caption (2)
+    rows = (pixels(tmp_path / "chart.png")[:, :2600].min(axis=2) < 246).any(axis=1).astype(int)
+    assert (np.diff(rows) == 1).sum() == 8
 
 
 def test_long_labels_are_not_cut_off(tmp_path):
@@ -106,8 +111,8 @@ def test_long_labels_are_not_cut_off(tmp_path):
     ax.barh(["A country with a really long name", "B"], [1, 2])
     ax.set_xticks([0, 2], ["0", "a very long label at the edge"])
     quicksave(fig, tmp_path / "chart.png")
-    box = fig.axes[0].get_tightbbox()
-    assert box.x0 >= 0 and box.x1 <= fig.bbox.width + 1
+    image = pixels(tmp_path / "chart.png")
+    assert image[:, 0].min() == 255 and image[:, -1].min() == 255
 
 
 def test_facets_share_one_legend(tmp_path):
