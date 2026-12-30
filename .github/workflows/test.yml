@@ -3,18 +3,25 @@ on: [push]
 jobs: 
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        matplotlib: [locked, newest]
     steps: 
       - name: Checkout code
         uses: actions/checkout@v2
       - name: Set up Python
         uses: actions/setup-python@v2
         with:
-          python-version: '3.9'
+          python-version: '3.12'
       - name: Setup poetry
         uses: Gr1N/setup-poetry@v9
         with:
           poetry-version: '1.8.2'
       - name: Install dependencies
         run: poetry install
+      - name: Upgrade to the newest matplotlib
+        if: matrix.matplotlib == 'newest'
+        run: poetry run pip install --upgrade matplotlib
       - name: Run tests
         run: poetry run python -m pytest
