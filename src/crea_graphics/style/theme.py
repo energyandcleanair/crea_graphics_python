@@ -16,6 +16,7 @@ from matplotlib.transforms import Bbox, TransformedBbox
 from PIL import Image
 
 HERE = Path(__file__).parent
+LOGO = HERE / "crea-logo-simple.png"
 
 # pal_crea in rcrea, in the same order: it is also the default order for series.
 CREA_COLORS = {
@@ -120,11 +121,11 @@ def _add_font():
 
 
 @crea_theme()
-def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, height=7):
+def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, height=7, legend="bottom"):
     """Lay the figure out like rcrea's quicksave, add the CREA logo and save it at 300 dpi.
 
-    Labelled series get one legend at the bottom, unless the figure already has a legend.
-    Line breaks in the texts are kept; long lines are not wrapped.
+    Labelled series get one legend, in the order they were drawn, unless the figure already has a legend.
+    Line breaks in the texts are kept. Unlike in R, long captions are wrapped; titles and subtitles are not.
 
     Parameters
     ----------
@@ -139,7 +140,12 @@ def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, heig
 
     width, height : float, optional
         Size in inches. Default is 10 x 7.
+
+    legend : {"bottom", "top"}, optional
+        Where to put the legend: below the panels, or between the subtitle and the panels.
     """
+    if legend not in ("bottom", "top"):
+        raise ValueError(f"legend must be 'bottom' or 'top', not {legend!r}")
     _check_supported(fig)
     for artist in fig.findobj(lambda a: a.get_gid() == GID):
         artist.remove()
@@ -155,19 +161,25 @@ def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, heig
         top = _add_text(fig, subtitle, top, TEXT_SIZE) - 15
     bottom = MARGIN
     if caption:
+        caption = _wrap_caption(fig, caption)
         bottom += _text_height(caption, TEXT_SIZE)
         _add_text(fig, caption, bottom, TEXT_SIZE)
         bottom += 20
-    legend = _add_legend(fig)
-    if legend:
-        legend_bottom = bottom
-        bottom += legend.get_window_extent().height * 72 / DPI + 12
+    keys = _add_legend(fig)
+    if keys:
+        keys_height = keys.get_window_extent().height * 72 / DPI
+        if legend == "top":
+            keys_bottom = top - keys_height
+            top = keys_bottom - 12
+        else:
+            keys_bottom = bottom
+            bottom += keys_height + 12
 
     _fit_axes(fig, bottom, top)
-    if legend:
+    if keys:
         panels = [ax.get_position() for ax in fig.axes]
         center = (min(p.x0 for p in panels) + max(p.x1 for p in panels)) / 2
-        legend.set_bbox_to_anchor((center, legend_bottom / (height * 72)), fig.transFigure)
+        keys.set_bbox_to_anchor((center, keys_bottom / (height * 72)), fig.transFigure)
     _add_logo(fig)
     fig.set_dpi(screen_dpi)
     fig.savefig(file, dpi=DPI)
@@ -205,6 +217,36 @@ def _add_text(fig, text, top, size, **style):
         baseline = top - (i * LINE_SPACING + CAP_HEIGHT) * size
         fig.text(MARGIN / (fig.get_figwidth() * 72), baseline / height, line, size=size, va="baseline", gid=GID, **style)
     return top - _text_height(text, size)
+
+
+def _wrap_caption(fig, caption):
+    """Wrap a caption that would run under the logo or off the page. One that fits is returned as it is."""
+    page, logo = fig.get_figwidth() * 72, _logo_box(fig)
+    beside_logo = logo.x0 * page - LOGO_MARGIN * page - MARGIN
+    logo_top = logo.y1 * fig.get_figheight() * 72
+
+    def text_width(text):
+        artist = fig.text(0, 0, text, size=TEXT_SIZE)
+        width = artist.get_window_extent().width * 72 / DPI
+        artist.remove()
+        return width
+
+    lines = caption.split("\n")
+    if all(
+        text_width(line) <= (beside_logo if MARGIN + i * LINE_SPACING * TEXT_SIZE < logo_top else page - 2 * MARGIN)
+        for i, line in enumerate(reversed(lines))
+    ):
+        return caption
+    wrapped = []
+    for line in lines:
+        words = line.split(" ")
+        wrapped.append(words[0])
+        for word in words[1:]:
+            if text_width(f"{wrapped[-1]} {word}") <= beside_logo:
+                wrapped[-1] += f" {word}"
+            else:
+                wrapped.append(word)
+    return "\n".join(wrapped)
 
 
 def _add_legend(fig):
@@ -281,11 +323,15 @@ def _fit_axes(fig, bottom, top):
         )
 
 
-def _add_logo(fig):
+def _logo_box(fig):
+    """Where the logo goes, as shares of the figure."""
     width, height = fig.get_size_inches()
-    logo = Image.open(HERE / "crea-logo-simple.png")
-    logo_width = LOGO_HEIGHT * height * logo.width / logo.height / width
-    place = Bbox.from_bounds(1 - LOGO_MARGIN - logo_width, LOGO_MARGIN * width / height, logo_width, LOGO_HEIGHT)
-    image = BboxImage(TransformedBbox(place, fig.transFigure), gid=GID)
-    image.set_data(logo)
+    with Image.open(LOGO) as logo:
+        logo_width = LOGO_HEIGHT * height * logo.width / logo.height / width
+    return Bbox.from_bounds(1 - LOGO_MARGIN - logo_width, LOGO_MARGIN * width / height, logo_width, LOGO_HEIGHT)
+
+
+def _add_logo(fig):
+    image = BboxImage(TransformedBbox(_logo_box(fig), fig.transFigure), gid=GID)
+    image.set_data(Image.open(LOGO))
     fig.add_artist(image)

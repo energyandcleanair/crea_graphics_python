@@ -36,9 +36,12 @@ For continuous colormap, to use with raster image:
         caption="Source: CREA analysis",
     )
 
-Labelled series get one shared legend at the bottom.
+Labelled series get one shared legend at the bottom, or above the panels with `legend="top"`. Captions that would run
+under the logo or off the page are wrapped, which `rcrea` doesn't do.
 
 - Facets: use `plt.subplots(2, 3, sharex=True, sharey=True)` and `ax.set_title()`.
+- Legend order: series are listed in the order they are drawn. For another order, such as for stacked bars, first draw an
+  empty bar per series with its label, `ax.bar(0, 0, color=..., label=...)`, and leave the real bars unlabelled.
 - `imshow` and `twinx`: call `ax.grid(False)` on the image or the second axis, or its grid is drawn on top.
 - pandas: pass `legend=False` to `df.plot()`, or its own legend is kept.
 - Dollar signs: write `r"US\$5 vs US\$10"`, because matplotlib reads the text between two `$` signs as a formula.

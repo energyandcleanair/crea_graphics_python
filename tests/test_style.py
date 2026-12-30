@@ -3,6 +3,7 @@ import sys
 
 import matplotlib
 import matplotlib.backend_bases
+import matplotlib.colors
 
 matplotlib.use("Agg")
 
@@ -137,6 +138,36 @@ def test_facets_share_one_legend(tmp_path):
     assert [text.get_text() for text in fig.legends[0].get_texts()] == ["Wind", "Solar"]
 
 
+def test_legend_on_top_sits_between_the_subtitle_and_the_panels(tmp_path):
+    fig = line_chart(3)
+    quicksave(fig, tmp_path / "chart.png", **TEXTS, legend="top")
+    image = pixels(tmp_path / "chart.png")
+    left, right = fig.axes[0].get_position().x0 * 3000, fig.axes[-1].get_position().x1 * 3000
+    panels = round(2100 * (1 - fig.axes[0].get_position().y1))
+    rows = (image[:panels - 5].min(axis=2) < 200).any(axis=1).astype(int)
+    assert (np.diff(rows) == 1).sum() == 3  # title, subtitle, legend
+    legend = ink(image[np.flatnonzero(np.diff(rows) == 1)[-1]:panels - 5])
+    assert (legend[0] + legend[1]) / 2 == pytest.approx((left + right) / 2, abs=10)
+
+
+def test_other_legend_positions_are_refused(tmp_path):
+    with pytest.raises(ValueError, match="left"):
+        quicksave(line_chart(), tmp_path / "chart.png", legend="left")
+
+
+def test_legend_order_can_differ_from_the_stacking_order(tmp_path):
+    fig, ax = plt.subplots()
+    colors = {"Hydro": CREA_COLORS["Dark blue"], "Wind": CREA_COLORS["Turquoise"]}
+    for source, color in colors.items():
+        ax.bar(0, 0, color=color, label=source)
+    ax.bar([0, 1], [1, 2], color=colors["Wind"])
+    ax.bar([0, 1], [2, 1], bottom=[1, 2], color=colors["Hydro"])
+    quicksave(fig, tmp_path / "chart.png")
+    legend = fig.legends[0]
+    assert [text.get_text() for text in legend.get_texts()] == list(colors)
+    assert [matplotlib.colors.to_hex(key.get_facecolor()) for key in legend.get_patches()] == [c.lower() for c in colors.values()]
+
+
 def test_your_own_legend_is_kept(tmp_path):
     fig = line_chart()
     legend = fig.axes[0].legend(loc="upper left")
@@ -199,6 +230,33 @@ def test_figures_made_without_pyplot(tmp_path):
     fig.canvas = matplotlib.backend_bases.FigureCanvasBase(fig)  # like the pdf and svg backends: no renderer
     fig.subplots().plot([0, 1])
     quicksave(fig, tmp_path / "chart.png")
+
+
+def caption_lines(fig):
+    return [text.get_text() for text in fig.texts]
+
+
+@pytest.mark.parametrize("size", [(10, 7), (5, 3.5), (16, 9)])
+def test_long_captions_are_wrapped_clear_of_the_logo(tmp_path, size):
+    fig = line_chart()
+    caption = "Source: " + "made-up data " * 20 + "\nMethod: " + "a long note " * 20
+    size = {"width": size[0], "height": size[1]}
+    quicksave(fig, tmp_path / "short.png", caption="Source", **size)
+    quicksave(fig, tmp_path / "long.png", caption=caption, **size)
+    lines = caption_lines(fig)
+    assert " ".join(lines).split() == caption.split()
+    assert any(line.startswith("Method:") for line in lines)  # line breaks made by hand are kept
+    short, long = pixels(tmp_path / "short.png"), pixels(tmp_path / "long.png")
+    logo = np.s_[-int(300 * (0.01 * size["width"] + 0.035 * size["height"])):, int(-300 * (0.01 * size["width"] + 0.12 * size["height"])):]
+    assert (short[logo] == long[logo]).all()
+
+
+def test_captions_that_fit_are_not_changed(tmp_path):
+    fig = line_chart()
+    above_the_logo = "Source: " + "x" * 105  # as wide as the page, but higher than the logo
+    caption = f"{above_the_logo}\nTwo  spaces\nLast line"
+    quicksave(fig, tmp_path / "chart.png", caption=caption)
+    assert caption_lines(fig) == caption.split("\n")
 
 
 @pytest.mark.parametrize("extension", ["pdf", "svg"])
