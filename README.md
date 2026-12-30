@@ -36,5 +36,8 @@ For continuous colormap, to use with raster image:
         caption="Source: CREA analysis",
     )
 
-`quicksave` sets the size (10 x 7 inches, 300 dpi), places the texts and one shared legend for the labelled series, and
-adds the logo at the bottom right. For facets, use `plt.subplots(2, 3, sharex=True, sharey=True)` and `ax.set_title()`.
+Labelled series get one shared legend at the bottom.
+
+- Facets: use `plt.subplots(2, 3, sharex=True, sharey=True)` and `ax.set_title()`.
+- `imshow` and `twinx`: call `ax.grid(False)` on the image or the second axis, or its grid is drawn on top.
+- pandas: pass `legend=False` to `df.plot()`, or its own legend is kept.

@@ -1,7 +1,6 @@
 """CREA's R chart style (rcrea's theme_crea_new and quicksave) for matplotlib.
 
 Sizes follow R/crea_theme_new.R and R/quicksave.R in energyandcleanair/rcrea at 76e800c.
-Started from Panda's matplotlib port of the same theme.
 """
 
 from contextlib import contextmanager
@@ -12,6 +11,8 @@ import matplotlib as mpl
 from cycler import cycler
 from matplotlib import font_manager
 from matplotlib.figure import Figure
+from matplotlib.image import BboxImage
+from matplotlib.transforms import Bbox, TransformedBbox
 from PIL import Image
 
 HERE = Path(__file__).parent
@@ -70,6 +71,7 @@ def crea_theme():
         "text.color": TEXT_COLOR,
         "figure.facecolor": "white",
         "savefig.facecolor": "white",
+        "savefig.bbox": None,  # "tight" would change the image size
         "axes.facecolor": "white",
         "axes.prop_cycle": cycler(color=list(CREA_COLORS.values())),
         # Panel border and grid
@@ -82,7 +84,7 @@ def crea_theme():
         "grid.linestyle": "-",
         "lines.linewidth": 0.5 * LINEWIDTH,
         "lines.solid_capstyle": "butt",
-        # Axes titles are for facets (strip.text in R); quicksave draws the chart title
+        # Facet titles
         "axes.titlesize": TEXT_SIZE,
         "axes.titleweight": "bold",
         "axes.titlecolor": CREA_COLORS["Dark blue"],
@@ -98,6 +100,8 @@ def crea_theme():
         "ytick.color": TEXT_COLOR,
         "xtick.major.size": 0,
         "ytick.major.size": 0,
+        "xtick.minor.size": 0,
+        "ytick.minor.size": 0,
         "xtick.major.pad": 5.4 + BORDER / 2 + (CAP_HEIGHT - above) * AXIS_SIZE,
         "ytick.major.pad": 5.4,
         # Whichever is closest to the middle of the digits
@@ -136,9 +140,7 @@ def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, heig
     width, height : float, optional
         Size in inches. Default is 10 x 7.
     """
-    engine = fig.get_layout_engine()
-    if engine and not engine.adjust_compatible:
-        raise ValueError("quicksave arranges the figure itself: create it without layout='constrained'")
+    _check_supported(fig)
     for artist in fig.findobj(lambda a: a.get_gid() == GID):
         artist.remove()
     fig.set_layout_engine("none")
@@ -167,8 +169,20 @@ def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, heig
         center = (min(p.x0 for p in panels) + max(p.x1 for p in panels)) / 2
         legend.set_bbox_to_anchor((center, legend_bottom / (height * 72)), fig.transFigure)
     _add_logo(fig)
-    fig.savefig(file, dpi=DPI)
     fig.set_dpi(screen_dpi)
+    fig.savefig(file, dpi=DPI)
+
+
+def _check_supported(fig):
+    """Refuse what would otherwise be drawn on top of the chart."""
+    engine = fig.get_layout_engine()
+    if engine and not engine.adjust_compatible:
+        raise ValueError("quicksave arranges the figure itself: create it without layout='constrained'")
+    if fig.get_suptitle() or fig.get_supxlabel() or fig.get_supylabel():
+        raise ValueError("Use quicksave's title and ax.set_xlabel() or ax.set_ylabel() instead of fig.suptitle() etc.")
+    if not all(ax.get_subplotspec() for ax in fig.axes):
+        raise ValueError("quicksave can only arrange subplots. For a colour bar, use fig.colorbar(..., ax=ax) with one "
+                         "subplot, or give it its own subplot with cax=")
 
 
 def _text_box():
@@ -210,11 +224,8 @@ def _add_legend(fig):
         handletextpad=(KEY_GAP + KEY_INSET) / TEXT_SIZE, columnspacing=(KEY_GAP + KEY_INSET) / TEXT_SIZE,
         labelspacing=(KEY_GAP + 2 * KEY_INSET) / TEXT_SIZE,
     )
-    for line in legend.get_lines():  # like R: 80% of the key wide and level with the middle of the text
-        full = KEY_SIZE + 2 * KEY_INSET
-        x = line.get_xdata()
-        line.set_xdata(0.1 * full - KEY_INSET + x / max(x) * 0.8 * full)
-        line.set_ydata([CAP_HEIGHT / 2 * TEXT_SIZE] * len(x))
+    for line in legend.get_lines():  # level with the middle of the text, as in R
+        line.set_ydata([CAP_HEIGHT / 2 * TEXT_SIZE] * len(line.get_ydata()))
     legend.set_gid(GID)
     return legend
 
@@ -223,8 +234,7 @@ def _fit_axes(fig, bottom, top):
     """Fit the subplots with their labels between `bottom` and `top` (in points), spaced like R's facets."""
     width, height = fig.get_size_inches() * 72
     to_points = 72 / DPI
-    renderer = fig.canvas.get_renderer()
-    axes = [ax for ax in fig.axes if ax.get_subplotspec()]
+    axes = fig.axes
     if not axes:
         return
     above, below = _text_box()
@@ -239,8 +249,8 @@ def _fit_axes(fig, bottom, top):
         for ax in axes:
             spec = ax.get_subplotspec().get_topmost_subplotspec()
             cell = spec.get_position(fig).transformed(fig.transFigure)
-            x_labels = ax.xaxis.get_tightbbox(renderer) or cell
-            y_labels = ax.yaxis.get_tightbbox(renderer) or cell
+            x_labels = ax.xaxis.get_tightbbox() or cell
+            y_labels = ax.yaxis.get_tightbbox() or cell
             titles = [t for t in map(ax.get_title, ("left", "center", "right")) if t]
             strip = max((_text_height(t, TEXT_SIZE) + 2 * STRIP_MARGIN for t in titles), default=0)
             y_title = extra_above / to_points if ax.get_ylabel() else 0
@@ -273,10 +283,9 @@ def _fit_axes(fig, bottom, top):
 
 def _add_logo(fig):
     width, height = fig.get_size_inches()
-    with Image.open(HERE / "crea-logo-simple.png") as logo:
-        logo_width = LOGO_HEIGHT * height * logo.width / logo.height / width
-        ax = fig.add_axes(
-            [1 - LOGO_MARGIN - logo_width, LOGO_MARGIN * width / height, logo_width, LOGO_HEIGHT], gid=GID
-        )
-        ax.imshow(logo, aspect="auto")
-    ax.axis("off")
+    logo = Image.open(HERE / "crea-logo-simple.png")
+    logo_width = LOGO_HEIGHT * height * logo.width / logo.height / width
+    place = Bbox.from_bounds(1 - LOGO_MARGIN - logo_width, LOGO_MARGIN * width / height, logo_width, LOGO_HEIGHT)
+    image = BboxImage(TransformedBbox(place, fig.transFigure), gid=GID)
+    image.set_data(logo)
+    fig.add_artist(image)
