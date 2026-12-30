@@ -13,15 +13,14 @@ from matplotlib import font_manager
 from PIL import Image
 
 import crea_graphics.style
-from crea_graphics.style import CREA_COLORS, apply_theme, quicksave
+from crea_graphics.style import CREA_COLORS, crea_theme, quicksave
 
 TEXTS = {"title": "A title", "subtitle": "A subtitle", "caption": "Source: CREA\nSecond line"}
 
 
 @pytest.fixture(autouse=True)
 def theme():
-    with matplotlib.rc_context():
-        apply_theme()
+    with crea_theme():
         yield
     plt.close("all")
 
@@ -51,6 +50,28 @@ def test_importing_the_style_does_not_change_matplotlib():
         "assert before == dict(m.rcParams)"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_the_theme_and_saving_leave_other_charts_alone(tmp_path):
+    with matplotlib.rc_context():
+        matplotlib.rcdefaults()
+        before = dict(matplotlib.rcParams)
+        with crea_theme():
+            fig = line_chart()
+            assert dict(matplotlib.rcParams) != before
+        assert dict(matplotlib.rcParams) == before
+        quicksave(fig, tmp_path / "chart.png", **TEXTS)
+        assert dict(matplotlib.rcParams) == before
+
+
+def test_saving_outside_the_block_gives_the_same_chart(tmp_path):
+    quicksave(line_chart(3), tmp_path / "inside.png", **TEXTS)
+    with matplotlib.rc_context():
+        matplotlib.rcdefaults()
+        with crea_theme():
+            fig = line_chart(3)
+        quicksave(fig, tmp_path / "outside.png", **TEXTS)
+    assert (pixels(tmp_path / "inside.png") == pixels(tmp_path / "outside.png")).all()
 
 
 def test_theme_uses_the_bundled_font():

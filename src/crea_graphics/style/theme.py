@@ -4,6 +4,8 @@ Sizes follow R/crea_theme_new.R and R/quicksave.R in energyandcleanair/rcrea at 
 Started from Panda's matplotlib port of the same theme.
 """
 
+from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 
 import matplotlib as mpl
@@ -54,12 +56,15 @@ LOGO_MARGIN = 0.01  # share of the figure width
 GID = "crea-quicksave"  # marks what quicksave adds, so that saving again replaces it
 
 
-def apply_theme():
-    """Make CREA's chart style the matplotlib default for this session."""
-    for name in ("SourceSans3-Regular.otf", "SourceSans3-Bold.otf"):
-        font_manager.fontManager.addfont(HERE / "fonts" / name)
+@contextmanager
+def crea_theme():
+    """Use CREA's chart style for the charts made inside a `with` block.
+
+    Other charts keep their own style: matplotlib's settings are restored at the end of the block.
+    """
+    _add_font()
     above, below = _text_box()
-    mpl.rcParams.update({
+    with mpl.rc_context({
         "font.family": FONT,
         "font.size": TEXT_SIZE,
         "text.color": TEXT_COLOR,
@@ -100,9 +105,17 @@ def apply_theme():
         # Legend
         "legend.frameon": False,
         "legend.fontsize": TEXT_SIZE,
-    })
+    }):
+        yield
 
 
+@lru_cache(maxsize=None)
+def _add_font():
+    for name in ("SourceSans3-Regular.otf", "SourceSans3-Bold.otf"):
+        font_manager.fontManager.addfont(HERE / "fonts" / name)
+
+
+@crea_theme()
 def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, height=7):
     """Lay the figure out like rcrea's quicksave, add the CREA logo and save it at 300 dpi.
 
@@ -112,7 +125,7 @@ def quicksave(fig, file, title=None, subtitle=None, caption=None, width=10, heig
     Parameters
     ----------
     fig : matplotlib.figure.Figure
-        The figure to save. Call apply_theme() before creating it.
+        The figure to save, made inside `with crea_theme():`. The saving itself can be outside.
 
     file : str or pathlib.Path
         Where to save the figure. The extension sets the format.

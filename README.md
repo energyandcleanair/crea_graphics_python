@@ -20,14 +20,13 @@ For continuous colormap, to use with raster image:
 (`theme_crea_new` and `quicksave`). The Source Sans 3 font and the CREA logo are included.
 
     import matplotlib.pyplot as plt
-    from crea_graphics.style import CREA_COLORS, apply_theme, quicksave
+    from crea_graphics.style import CREA_COLORS, crea_theme, quicksave
 
-    apply_theme()  # once, before making figures
-
-    fig, ax = plt.subplots()
-    ax.plot(years, wind, label="Wind")
-    ax.plot(years, coal, label="Coal", color=CREA_COLORS["Dark gray"])
-    ax.set_ylabel("TWh")
+    with crea_theme():  # only charts made in this block get the style
+        fig, ax = plt.subplots()
+        ax.plot(years, wind, label="Wind")
+        ax.plot(years, coal, label="Coal", color=CREA_COLORS["Dark gray"])
+        ax.set_ylabel("TWh")
 
     quicksave(
         fig,

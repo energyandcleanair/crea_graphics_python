@@ -1,1 +1,1 @@
-from .theme import CREA_COLORS, apply_theme, quicksave
+from .theme import CREA_COLORS, crea_theme, quicksave
